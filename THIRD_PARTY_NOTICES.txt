@@ -1,0 +1,4 @@
+- MaterialBinLoader-Apk: https://github.com/bambosan/MaterialBinLoader-Apk (GPL-3.0); NativeActivity forwarding approach adapted in mc-init.cpp.
+- MBL2 native library: supplied by the user; not included in this public repository.
+- CustomBuffers native module: extracted from a third-party app for private testing in the original local prototype; omitted from this public repository.
+- Android C++ runtime: not included; provide a compatible runtime when packaging authorized native modules.
