@@ -138,21 +138,36 @@ public final class MainActivity extends Activity {
     }
 
     private void openMcpack(Uri uri) {
-        try {
-            // Minecraft's Android import flow uses ACTION_VIEW, not ACTION_SEND.
-            // Target Minecraft directly so Android does not show unrelated app choices.
-            Intent view = new Intent(Intent.ACTION_VIEW);
-            view.setDataAndType(uri, "application/zip");
-            view.setPackage(MC_PACKAGE);
-            view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            view.setClipData(android.content.ClipData.newRawUri("Minecraft shader pack", uri));
-            startActivity(view);
-            status("Sent the .mcpack to Minecraft. Wait for Minecraft's import notification; this launcher cannot confirm acceptance.");
-        } catch (ActivityNotFoundException e) {
-            status("Minecraft did not expose an ACTION_VIEW handler for this .mcpack. No app chooser was opened. Try opening the file from your file manager, or check that Minecraft Bedrock is installed and enabled.");
-        } catch (Throwable e) {
-            status("Could not send .mcpack to Minecraft: " + e);
+        // Android's document picker may report .mcpack as application/zip.
+        // Minecraft's import activity has varied MIME matching across releases,
+        // so try common VIEW MIME types while explicitly targeting Minecraft.
+        String[] mimeTypes = new String[] {
+            "application/octet-stream",
+            "application/zip",
+            "*/*"
+        };
+        ActivityNotFoundException lastMissing = null;
+        for (String mime : mimeTypes) {
+            try {
+                Intent view = new Intent(Intent.ACTION_VIEW);
+                view.setDataAndType(uri, mime);
+                view.setPackage(MC_PACKAGE);
+                view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                view.setClipData(android.content.ClipData.newRawUri("Minecraft shader pack", uri));
+                if (getPackageManager().queryIntentActivities(view, PackageManager.MATCH_DEFAULT_ONLY).isEmpty()) {
+                    continue;
+                }
+                startActivity(view);
+                status("Opened the selected .mcpack with Minecraft (" + mime + "). Wait for the game's import notification.");
+                return;
+            } catch (ActivityNotFoundException e) {
+                lastMissing = e;
+            } catch (Throwable e) {
+                status("Could not open .mcpack with Minecraft: " + e);
+                return;
+            }
         }
+        status("Minecraft has no matching import activity for this .mcpack on this installation. No unrelated app chooser was opened. Try updating/reinstalling Minecraft or open the pack from a file manager that lists Minecraft.");
     }
     private String queryDisplayName(Uri uri) {
         android.database.Cursor c = null;
