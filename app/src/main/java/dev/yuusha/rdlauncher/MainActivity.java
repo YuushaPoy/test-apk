@@ -72,7 +72,7 @@ public final class MainActivity extends Activity {
         launchButton.setOnClickListener(v -> launchGame());
 
         TextView note = new TextView(this);
-        note.setText("Minecraft is opened through its own installed app. MBL2/CustomBuffers native injection is not active in this prototype yet. Shader packs are handed to Android's file-opening chooser.");
+        note.setText("Minecraft is opened through its own installed app. MBL2/CustomBuffers native injection is not active in this prototype yet. Shader packs are sent directly to Minecraft using an ACTION_VIEW file intent.");
         note.setTextColor(0xFF9BAABD);
         note.setTextSize(12);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, -2);
@@ -139,18 +139,21 @@ public final class MainActivity extends Activity {
 
     private void openMcpack(Uri uri) {
         try {
+            // Minecraft's Android import flow uses ACTION_VIEW, not ACTION_SEND.
+            // Target Minecraft directly so Android does not show unrelated app choices.
             Intent view = new Intent(Intent.ACTION_VIEW);
-            view.setDataAndType(uri, "*/*");
+            view.setDataAndType(uri, "application/zip");
+            view.setPackage(MC_PACKAGE);
             view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(view, "Open shader pack with"));
-            status("Choose Minecraft if it appears in the app list. If Minecraft is not listed, Android/Minecraft has not registered this file type; use your file manager's Open with option.");
+            view.setClipData(android.content.ClipData.newRawUri("Minecraft shader pack", uri));
+            startActivity(view);
+            status("Sent the .mcpack to Minecraft. Wait for Minecraft's import notification; this launcher cannot confirm acceptance.");
         } catch (ActivityNotFoundException e) {
-            status("No app can open this file URI. Try opening the .mcpack from your file manager.");
+            status("Minecraft did not expose an ACTION_VIEW handler for this .mcpack. No app chooser was opened. Try opening the file from your file manager, or check that Minecraft Bedrock is installed and enabled.");
         } catch (Throwable e) {
-            status("Could not share .mcpack: " + e);
+            status("Could not send .mcpack to Minecraft: " + e);
         }
     }
-
     private String queryDisplayName(Uri uri) {
         android.database.Cursor c = null;
         try {
