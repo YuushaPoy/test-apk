@@ -1,6 +1,7 @@
 package dev.yuusha.rdlauncher;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
@@ -27,6 +28,7 @@ import java.util.zip.ZipFile;
 
 public final class MainActivity extends Activity {
     private static final int PICK_MATERIAL = 4102;
+    private static final int PICK_MCPACK = 4103;
     private static final String MC_PACKAGE = "com.mojang.minecraftpe";
     private TextView status;
     private Switch customBuffersSwitch;
@@ -66,6 +68,10 @@ public final class MainActivity extends Activity {
         customBuffersSwitch.setChecked(true);
         root.addView(customBuffersSwitch);
 
+        Button shaderButton = button("Import Shader Pack (.mcpack)");
+        root.addView(shaderButton, buttonParams());
+        shaderButton.setOnClickListener(v -> pickShaderPack());
+
         Button importButton = button("Import MaterialBin / custom file");
         root.addView(importButton, buttonParams());
         importButton.setOnClickListener(v -> pickMaterial());
@@ -75,7 +81,7 @@ public final class MainActivity extends Activity {
         launchButton.setOnClickListener(v -> launchGame());
 
         TextView note = new TextView(this);
-        note.setText("Experimental prototype. Back up Minecraft data before testing. Native hooks have not been validated on every Minecraft/Android version.");
+        note.setText("Shader .mcpack files are handed to Minecraft's own importer. MaterialBin/custom files are queued for MBL2. Experimental prototype; native hooks are not yet validated.");
         note.setTextColor(0xFF9BAABD);
         note.setTextSize(12);
         LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(-1, -2);
@@ -113,6 +119,13 @@ public final class MainActivity extends Activity {
         if (status != null) status.setText(s);
     }
 
+    private void pickShaderPack() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        startActivityForResult(i, PICK_MCPACK);
+    }
+
     private void pickMaterial() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
@@ -122,8 +135,12 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != PICK_MATERIAL || result != RESULT_OK || data == null || data.getData() == null) return;
+        if ((request != PICK_MATERIAL && request != PICK_MCPACK) || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
+        if (request == PICK_MCPACK) {
+            openMcpackInMinecraft(uri);
+            return;
+        }
         try (InputStream in = getContentResolver().openInputStream(uri)) {
             if (in == null) throw new IllegalStateException("Cannot open selected file");
             byte[] bytes = readAll(in);
@@ -134,6 +151,31 @@ public final class MainActivity extends Activity {
             status("Queued custom file: " + out.getName() + " (" + bytes.length + " bytes). It will be passed to MBL2 at game startup.");
         } catch (Throwable e) {
             status("Import failed: " + e);
+        }
+    }
+
+    private void openMcpackInMinecraft(Uri uri) {
+        try {
+            Intent open = new Intent(Intent.ACTION_VIEW);
+            open.setDataAndType(uri, "application/zip");
+            open.setPackage(MC_PACKAGE);
+            open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(open);
+            status("Sent .mcpack to Minecraft. Wait for the import confirmation, then activate the pack in Settings > Global Resources or the world's Resource Packs.");
+        } catch (ActivityNotFoundException e) {
+            try {
+                Intent share = new Intent(Intent.ACTION_SEND);
+                share.setType("application/zip");
+                share.putExtra(Intent.EXTRA_STREAM, uri);
+                share.setPackage(MC_PACKAGE);
+                share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(share);
+                status("Shared .mcpack with Minecraft. Confirm the import in-game.");
+            } catch (Throwable second) {
+                status("Minecraft did not accept this .mcpack intent. Try opening the .mcpack directly from your file manager. Details: " + second);
+            }
+        } catch (Throwable e) {
+            status("Could not send pack to Minecraft: " + e);
         }
     }
 
@@ -187,13 +229,15 @@ public final class MainActivity extends Activity {
                 dex.sort(Comparator.comparingInt(e -> dexIndex(e.getName())));
                 for (ZipEntry e : dex) {
                     File out = new File(dexDir, "apk" + apkIndex + "_" + e.getName());
-                    try (InputStream in = zip.getInputStream(e); FileOutputStream fos = new FileOutputStream(out)) {
+                    try (InputStream in = zip.getInputStream(e); FileOutputStream fos = new FileOutputStream(out, false)) {
                         byte[] buf = new byte[16384];
                         int n;
                         while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+                        fos.getFD().sync();
                     }
-                    out.setReadOnly();
-                    addDexPath.invoke(pathList, out.getAbsolutePath(), null);
+                    out.setReadable(true, true);
+                    out.setWritable(true, true);
+                    addDexPath.invoke(pathList, out.getAbsolutePath(), dexDir);
                 }
             }
             apkIndex++;
